@@ -165,8 +165,13 @@ def site_scraper(key: str, site: dict) -> type[BaseISPScraper]:
         "suggestion_selectors": list(site.get("suggestion") or []) + B.suggestion_selectors,
         "submit_selectors": list(site.get("submit") or []) + B.submit_selectors,
         "label_link_patterns": list(site.get("label_links") or []) + B.label_link_patterns,
-        "text_pick_suggestion": True, "keyboard_pick_suggestion": bool(site.get("suggestion")),
+        "text_pick_suggestion": True,
+        "keyboard_pick_suggestion": bool(site.get("suggestion") or site.get("keyboard_suggestion")),
     }
+    if site.get("unit_input"):
+        attrs["unit_input_selectors"] = list(site["unit_input"]) + B.unit_input_selectors
+    if site.get("results_wait_s"):                 # slow eligibility checks
+        attrs["results_wait_s"] = float(site["results_wait_s"])
     if site.get("single_line_address"):            # unit + city + ZIP typed into the one box
         attrs.update(unit_input_selectors=[], zip_input_selectors=[])
     return type(f"{key}SiteScraper", (BaseISPScraper,), attrs)

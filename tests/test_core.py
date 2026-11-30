@@ -176,7 +176,7 @@ def test_resolve_every_provider():
     from clscraper.scrapers import SCRAPERS, resolve_provider
     assert resolve_provider("AT&T") == ("att", "tuned")
     assert resolve_provider("Frontier Communications") == ("verizon", "tuned")
-    assert resolve_provider("T-Mobile") == ("tmobile", "known")
+    assert resolve_provider("Breezeline") == ("breezeline", "known")
     key, kind = resolve_provider("Morgan Wireless LLC")
     assert kind == "search" and key == "search_morgan_wireless_llc"
     assert SCRAPERS[key].assisted_only and "duckduckgo.com" in SCRAPERS[key].start_url
@@ -328,3 +328,22 @@ def test_fcc_template_csv_one_file_per_plan():
     assert r["frn"] == "0002154367" and r["technology"] == 40          # 'Docsis' in the file path
     assert r["down_mbps"] == 1000 and r["monthly_price"] == 90 and r["intro_price"] == 70
     assert r["segment"] == "residential"
+
+
+def test_tmobile_m_prefixed_upi_and_label():
+    from clscraper.label_parser import enrich_upis
+    from clscraper.upi import find_upis
+    text = ("Broadband Facts & fees Consumer Disclosure T-Mobile Plan Rely Home Internet Monthly Price $60 "
+            "Monthly Price 1 line $60 This monthly price is not an introductory rate. One-time fees Device "
+            "connection charge $35 Early termination fee $0 Typical Download Speed 133 – 354 Mbps (5G) "
+            "Typical Upload Speed 12 – 55 Mbps (5G) Typical Latency 16 – 28 ms Data Included with Monthly "
+            "Price Unlimited fcc.gov/broadbandlabels Unique plan identifier: M0006945950PPI0000000000625")
+    hits = find_upis(text)
+    assert [h["upi"] for h in hits] == ["M0006945950PPI0000000000625"] and hits[0]["frn"] == "0006945950"
+    h = enrich_upis(hits, [("dom_text", text)])[0]
+    assert h["plan_name"] == "Rely Home Internet" and h["monthly_price"] == "60"
+    assert h["typical_download_mbps"] == "133-354" and h["typical_latency_ms"].startswith("16")
+    assert find_upis("call M1234567890 now") == []            # short M-ids are not plan ids
+    from clscraper.label_parser import parse_label
+    assert parse_label("Broadband Facts & fees Consumer Disclosure T-Mobile All In Home Internet "
+                       "Monthly Price $80")["plan_name"] == "T-Mobile All In Home Internet"

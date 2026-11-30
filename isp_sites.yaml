@@ -1,0 +1,34 @@
+# Website setups recorded with `cls setup-isp` (or the app's ISP setup tab).
+# Each ISP: where its address check starts and which elements to use. Safe to edit by hand:
+# lists are tried in order, and the built-in defaults are tried after them.
+sites:
+  tmobile:
+    name: T-Mobile Home Internet
+    start_url: https://www.t-mobile.com/home-internet
+    frns:
+    - 0006945950
+    patterns: t-?mobile
+    address_input:
+    - input[id$="default-field-eligibility-form-address-address"]
+    unit_input:
+    - input[name="address_street2"]
+    keyboard_suggestion: true
+    submit:
+    - form button.bb-upf-eligibilityForm__availabilityButton
+    - form button:has-text("Check availability")
+    label_links:
+    - broadband\s*facts
+    - view\s*broadband\s*facts
+    - plan\s*details
+    configured: '2026-11-20'
+    last_test:
+      date: '2026-11-20'
+      results:
+      - address: 1404 OVERLOOK WAY, BEL AIR, MD 21014
+        status: ok
+        plans: 3
+        message: ''
+      - address: 3379 HORSEHEAD S, LAUREL, MD 20724
+        status: ok
+        plans: 3
+        message: ''

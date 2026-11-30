@@ -76,6 +76,13 @@ def _get(url: str) -> bytes:
         return r.read()
 
 
+def _atomic_write(path: Path, data: bytes) -> None:
+    """Write to <name>.part, then rename: readers never see a half-written plan file."""
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
 def download(isp: str, log=print) -> Path:
     """Fetch the ISP's plan file (one request) and keep it as data/catalogs/<isp>/<date>.csv."""
     src = load_sources()["catalogs"].get(isp) or {}
@@ -92,7 +99,7 @@ def download(isp: str, log=print) -> Path:
             if data[:200].lstrip().startswith(b"<"):
                 raise ValueError("got a web page instead of a CSV")
             out = _isp_dir(isp) / f"{date.today().isoformat()}.csv"
-            out.write_bytes(data)
+            _atomic_write(out, data)
             log(f"{isp}: {len(data) / 1e6:.1f} MB from {u}")
             return out
         except Exception as e:  # noqa: BLE001 - try the previous day's file name
@@ -617,7 +624,7 @@ def crawl_site(isp: str, url: str, technology: int = 0, provider_name: str = "",
             if not rows.empty:
                 frames.append(normalise(rows, isp, page))
     plans = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=COLUMNS)
-    plans = plans[plans["upi"].astype(str).str.match(r"^F\d{10}")]
+    plans = plans[plans["upi"].astype(str).str.match(r"^[FM]\d{10}")]
     if plans.empty:
         raise ValueError(f"Found {page} but no Unique Plan Identifiers in it or its label files.")
     if technology:
@@ -625,7 +632,7 @@ def crawl_site(isp: str, url: str, technology: int = 0, provider_name: str = "",
     if provider_name:
         plans["provider"] = plans["provider"].replace("", provider_name).str.strip()
     plans = plans.drop_duplicates("upi", keep="first")
-    plans.to_csv(_isp_dir(isp) / SITE_FILE, index=False)
+    _atomic_write(_isp_dir(isp) / SITE_FILE, plans.to_csv(index=False).encode())
     (_isp_dir(isp) / SITE_URL_FILE).write_text(f"{url}\n{provider_name}\n")
     log(f"{isp}: {len(plans)} plans from {page}")
     return len(plans), page

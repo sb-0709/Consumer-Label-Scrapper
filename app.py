@@ -53,6 +53,26 @@ STATUS_TEXT = {
 SITE_NAMES = {"att": "AT&T", "verizon": "Verizon", "spectrum": "Spectrum", "xfinity": "Xfinity"}
 
 
+@st.cache_resource
+def background_refresh() -> dict:
+    """Once per server start: download missing / stale plan files in a background thread, so a slow
+    download (the Xfinity file is 56 MB) never holds up the page."""
+    import threading
+
+    state = {"running": True, "errors": {}}
+
+    def work():
+        try:
+            state["errors"] = catalog.ensure_fresh(log=lambda *_: None)
+        except Exception as e:  # noqa: BLE001
+            state["errors"] = {"refresh": str(e)}
+        finally:
+            state["running"] = False
+
+    threading.Thread(target=work, daemon=True, name="plan-file-refresh").start()
+    return state
+
+
 @st.cache_data(show_spinner="Reading ISP plan files ...")
 def load_catalogs(files: tuple) -> dict:
     """Cached on the (isp, files, date) triples, so a new or updated file is picked up automatically."""
@@ -69,9 +89,11 @@ with st.sidebar:
     st.header("Plan files")
     st.caption("Each ISP's machine-readable Broadband Facts labels (all its current plans), "
                "collected once per ISP and reused for every address.")
-    if "catalog_errors" not in ss:                       # once per session: fetch missing / stale files
-        with st.spinner("Updating ISP plan files ..."):
-            ss.catalog_errors = catalog.ensure_fresh(log=lambda *_: None)
+    refresh = background_refresh()        # stale plan files are re-downloaded in the background
+    if refresh["running"]:
+        st.caption("🔄 Updating plan files in the background (the app uses the current files meanwhile).")
+    ss.setdefault("catalog_errors", {})
+    ss.catalog_errors = {**refresh["errors"], **ss.catalog_errors}
     cat_status = catalog.status()
     have = cat_status[cat_status["file"] != ""]
     for _, r in have.iterrows():

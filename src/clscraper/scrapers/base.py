@@ -126,6 +126,12 @@ class ScrapeResult:
         return out
 
 
+def _same_site(a: str, b: str) -> bool:
+    from urllib.parse import urlparse
+    host = lambda u: ".".join(urlparse(u).netloc.lower().split(".")[-2:])  # noqa: E731
+    return host(a) == host(b)
+
+
 class BaseISPScraper:
     key = "base"
     name = "Generic ISP"
@@ -183,6 +189,7 @@ class BaseISPScraper:
     not_serviceable_patterns = [
         r"not available at (this|your) address", r"isn.t available (at|in)", r"no service(s)? available",
         r"outside (of )?our service area", r"we don.t (currently )?(offer|service)",
+        r"appears to be a business address",
     ]
     address_issue_patterns = [
         r"we couldn.t find (that|your|this) address", r"(please )?verify your address",
@@ -206,18 +213,38 @@ class BaseISPScraper:
         self._rejected: list[str] = []     # API calls refused by the site's bot protection
         page.set_default_timeout(timeout_ms)
         page.on("response", self._on_response)
+        page.on("requestfinished", self._on_finished)
 
     # ------------------------------------------------------------------ helpers
     def _on_response(self, resp) -> None:
         try:
             if resp.status in (403, 418, 429) and resp.request.resource_type in ("xhr", "fetch"):
                 self._rejected.append(f"{resp.status} {resp.url.split('?')[0][-70:]}")
-            if resp.request.resource_type in ("xhr", "fetch", "document"):
-                ctype = (resp.headers or {}).get("content-type", "")
-                if any(t in ctype for t in ("json", "text", "html", "javascript")):
-                    self._responses.append(resp)
         except Exception:
             pass
+
+    def _on_finished(self, req) -> None:
+        """Keep data responses whose body has FULLY arrived (a stream never finishes, so it is never
+        read: reading an endless stream blocked for 50 min on T-Mobile). ISP's own site only."""
+        try:
+            if req.resource_type not in ("xhr", "fetch", "document"):
+                return
+            if not _same_site(req.url, self.start_url or req.url):
+                return
+            self._responses.append(req)
+            del self._responses[:-150]
+        except Exception:
+            pass
+
+    @staticmethod
+    def _body(req) -> str:
+        resp = req.response()
+        if resp is None:
+            return ""
+        ctype = (resp.headers or {}).get("content-type", "")
+        if "event-stream" in ctype or not any(t in ctype for t in ("json", "text", "html")):
+            return ""
+        return resp.text()
 
     def first_visible(self, selectors: list[str], timeout_ms: int = 2500) -> Locator | None:
         """Return the first selector that is visible within timeout_ms (checked round-robin)."""
@@ -509,6 +536,13 @@ class BaseISPScraper:
 
     def harvest(self, include_network: bool = True) -> list[tuple[str, str]]:
         chunks: list[tuple[str, str]] = [("dom_text", self.body_text())]
+        try:   # all text incl. collapsed/hidden labels (T-Mobile), without scripts and styles
+            chunks.append(("dom_all_text", self.page.evaluate(
+                "() => { const b = document.body.cloneNode(true);"
+                " b.querySelectorAll('script,style,noscript,template').forEach(e => e.remove());"
+                " return b.textContent.replace(/[ \\t]+/g, ' '); }")))
+        except Exception:
+            pass
         try:
             chunks.append(("html", self.page.content()))
         except Exception:
@@ -521,7 +555,7 @@ class BaseISPScraper:
         if include_network:
             for resp in list(self._responses):
                 try:
-                    body = resp.text()
+                    body = self._body(resp)
                     if body and len(body) < 5_000_000:
                         chunks.append((f"network:{resp.url[:120]}", body))
                 except Exception:
@@ -548,6 +582,8 @@ class BaseISPScraper:
                     if not el.is_visible():
                         continue
                     href = el.evaluate("e => { const a = e.closest('a'); return a ? a.href : ''; }") or ""
+                    if href and not _same_site(href, here):
+                        continue            # e.g. fcc.gov/broadbandlabels printed on every label
                     if href and not href.startswith("javascript") and href.split("#")[0] != here:
                         if href not in hrefs:
                             hrefs.append(href)
@@ -612,6 +648,7 @@ class BaseISPScraper:
 
         def watch(p):
             p.on("response", self._on_response)
+            p.on("requestfinished", self._on_finished)
         ctx.on("page", watch)
 
         try:
@@ -643,7 +680,7 @@ class BaseISPScraper:
                     continue
                 seen.add(id(resp))
                 try:
-                    body = resp.text()
+                    body = self._body(resp)
                     if body and len(body) < 5_000_000:
                         chunks.append((f"network:{resp.url[:120]}", body))
                 except Exception:
@@ -682,7 +719,10 @@ class BaseISPScraper:
             self.dismiss_popups()
             if state != "blocked":
                 chunks += self.harvest()
-                chunks += self.open_labels()
+                # Labels already in the page (often hidden in collapsed cards, e.g. T-Mobile)?
+                # Then don't click through every label: that only costs time.
+                if not find_upis_in_many(chunks):
+                    chunks += self.open_labels()
         except PWTimeout as e:
             state, res.message = "timeout", str(e)[:300]
         except Exception as e:  # noqa: BLE001 - record and move on
@@ -700,6 +740,11 @@ class BaseISPScraper:
                     res.message = (res.message + " | manual assist").strip(" |")
                 state = self.classify(self.body_text()) if not res.upis else state
 
+        # Plans shown on the page win; ids only seen in background data (e.g. a JSON list of ALL the
+        # ISP's plans, as on T-Mobile) are used only when the page itself shows none.
+        on_page = [h for h in res.upis if not str(h.get("source", "")).startswith("network:")]
+        if on_page:
+            res.upis = on_page
         res.upis = enrich_upis(res.upis, chunks)
         res.status = "ok" if res.upis else ("no_upi_found" if state == "loaded" else state)
         if not res.upis and self._rejected and res.status in ("no_upi_found", "address_issue", "error"):

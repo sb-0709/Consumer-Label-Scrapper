@@ -15,7 +15,8 @@ SEP = r"[\W_]{0,12}"           # punctuation / quotes / colons between caption a
 MONEY = r"\$?\s*([\d,]+(?:\.\d{1,2})?)"
 
 PATTERNS = {
-    "plan_name": rf"broadband\s*facts{SEP}(.{{2,160}}?){SEP}fixed\s*broadband\s*consumer\s*disclosure",
+    "plan_name": rf"broadband\s*facts{SEP}(.{{2,160}}?){SEP}fixed\s*broadband\s*consumer\s*disclosure"
+                 rf"|consumer\s*disclosure{SEP}(?:(?:[\w&.-]+\s+){{0,2}}?plan{SEP})?(.{{2,80}}?){SEP}monthly\s*price",
     "monthly_price": rf"monthly\s*price{SEP}{MONEY}",
     "intro_months": r"(?:introductory|promotional)[^$]{0,120}?(\d{1,2})\s*(?:-\s*)?months?",
     "price_after_intro": rf"(?:after|following)[^$]{{0,80}}?(?:price|rate)[^$]{{0,40}}?{MONEY}",
@@ -55,7 +56,7 @@ def parse_label(text: str) -> dict:
             if field in ("typical_download", "typical_upload"):
                 out[field + "_mbps"] = _speed(m)
             else:
-                out[field] = _clean(m.group(1))[:200]
+                out[field] = _clean(next(g for g in m.groups() if g))[:200]
         except (ValueError, IndexError):
             continue
     return out
@@ -73,7 +74,7 @@ def label_window(text: str, upi: str) -> str | None:
     head = text.lower().rfind("broadband facts", start, pos)
     if head >= 0:
         start = head
-    prev = list(re.finditer(r"F\d{10}[A-Za-z0-9]{1,15}", text[start:pos]))   # another label's UPI
+    prev = list(re.finditer(r"[FM]\d{10}[A-Za-z0-9]{1,20}", text[start:pos]))   # another label's UPI
     if prev:
         start = start + prev[-1].end()
     return text[start: pos + len(upi) + 300]
@@ -82,9 +83,10 @@ def label_window(text: str, upi: str) -> str | None:
 def enrich_upis(upis: list[dict], chunks: list[tuple[str, str]]) -> list[dict]:
     """Add label fields to each UPI hit, preferring visible text and label pages over raw HTML."""
     def priority(src: str) -> int:
-        return 0 if src.startswith("label_page_text") else 1 if src == "dom_text" else 2
+        return 0 if src.startswith("label_page_text") else 1 if src in ("dom_text", "dom_all_text") else 2
 
-    prepared = [(src, txt if src in ("dom_text",) or src.startswith("label_page_text") else normalise(txt))
+    prepared = [(src, txt if src in ("dom_text", "dom_all_text") or src.startswith("label_page_text")
+                 else normalise(txt))
                 for src, txt in sorted(chunks, key=lambda c: priority(c[0])) if txt]
     for hit in upis:
         fields: dict = {}
