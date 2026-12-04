@@ -50,7 +50,8 @@ STATUS_TEXT = {
     "timeout": ("⏱️", "Timed out"),
     "error": ("❌", "The website check failed"),
 }
-SITE_NAMES = {"att": "AT&T", "verizon": "Verizon", "spectrum": "Spectrum", "xfinity": "Xfinity"}
+SITE_NAMES = {"att": "AT&T", "verizon": "Verizon", "spectrum": "Spectrum", "xfinity": "Xfinity",
+              "believe": "Believe Broadband", "astound": "Astound Broadband"}
 
 
 @st.cache_resource

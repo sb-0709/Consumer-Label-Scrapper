@@ -26,6 +26,8 @@ ISP_BRAND_PATTERNS = {
     "verizon":  r"verizon|\bfios\b|frontier",
     "spectrum": r"spectrum|charter|\bcox\b",
     "xfinity":  r"xfinity|comcast",
+    "believe":  r"believe broadband",
+    "astound":  r"astound",
 }
 
 

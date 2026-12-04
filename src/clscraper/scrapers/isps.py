@@ -78,6 +78,38 @@ class VerizonScraper(BaseISPScraper):
                            'button:has-text("Get started")', *BaseISPScraper.open_form_selectors]
 
 
+class BelieveBroadbandScraper(BaseISPScraper):
+    """Business-only ISP. The public site is a quote form, not an address plan checker.
+
+    Do not fill or submit that form: each submit emails their sales team. The check still
+    lists the provider and records that no Broadband Facts plans are published online.
+    """
+    key, name = "believe", "Believe Broadband"
+    start_url = "https://www.believebroadband.com/#get-a-quote"
+    quote_only = True
+    quote_message = (
+        "Believe Broadband does not publish plans for an address. "
+        "The site only offers a quote form, so no Broadband Facts labels were collected."
+    )
+
+
+class AstoundScraper(BaseISPScraper):
+    """Astound's homepage address check: street, unit, ZIP, then Check for Service."""
+    key, name = "astound", "Astound Broadband"
+    start_url = "https://www.astound.com/"
+    open_form_selectors = ['#cfs-trigger', '#force-cfs-trigger',
+                           'button:has-text("Check for service")', *BaseISPScraper.open_form_selectors]
+    address_input_selectors = ['#cfs_sa', 'input[name="cfs_sa"]', *BaseISPScraper.address_input_selectors]
+    unit_input_selectors = ['#cfs_unit', 'input[name="cfs_unit"]']
+    zip_input_selectors = ['#cfs_zyp', 'input[name="cfs_zyp"]']
+    suggestion_selectors = ['#cfs_auto_suggestions li', '#cfs_auto_suggestions [role="option"]',
+                            '#cfs_auto_suggestions div', *BaseISPScraper.suggestion_selectors]
+    submit_selectors = ['#cfs_cta', '#cfs_confirm_address', 'button:has-text("Check for Service")',
+                        'button:has-text("Shop This Address")', *BaseISPScraper.submit_selectors]
+    text_pick_suggestion = True
+    label_link_patterns = [r"broadband\s*facts", r"view\s*broadband\s*facts", *BaseISPScraper.label_link_patterns]
+
+
 class XfinityScraper(BaseISPScraper):
     key, name = "xfinity", "Xfinity (Comcast)"
     start_url = "https://www.xfinity.com/learn/offers"
@@ -116,7 +148,8 @@ class CoxScraper(BaseISPScraper):
 SCRAPERS: dict[str, type[BaseISPScraper]] = {
     # Frontier/Cox classes are kept for reference but not registered: their sites now redirect
     # to Verizon / Spectrum (mergers), so those brands are checked via the parent ISP.
-    cls.key: cls for cls in (ATTScraper, VerizonScraper, SpectrumScraper, XfinityScraper)
+    cls.key: cls for cls in (ATTScraper, VerizonScraper, SpectrumScraper, XfinityScraper,
+                             BelieveBroadbandScraper, AstoundScraper)
 }
 
 
@@ -189,6 +222,9 @@ def register_sites() -> None:
             _SITE_FRNS[str(f).zfill(10)] = key
         if site.get("patterns"):
             _SITE_PATTERNS.append((site["patterns"], key))
+    # Same legal entity can appear under a slightly different brand; the FCC FRN is stable.
+    _SITE_FRNS.setdefault("0016095432", "believe")
+    _SITE_FRNS.setdefault("0003735016", "astound")
 
 
 register_sites()

@@ -91,10 +91,16 @@ def _scrape_one(ctx, cfg: dict, isp: str, addr: Address, manual: bool, log,
 def scrape_one_isp(cfg: dict, addr: Address, isp: str, *, headless: bool | None = None,
                    manual: bool = False, assist: bool = False, on_update=None, log=print) -> ScrapeResult:
     """One ISP, one address, in its own browser (safe to call from a worker thread)."""
-    if not assist and getattr(SCRAPERS.get(isp), "assisted_only", False):
+    scraper_cls = SCRAPERS.get(isp)
+    if not assist and getattr(scraper_cls, "assisted_only", False):
         return ScrapeResult(isp=isp, address=addr.one_line(), location_id=addr.location_id,
                             status="needs_assisted",
                             message="No automatic website check for this provider yet.")
+    if not assist and getattr(scraper_cls, "quote_only", False):
+        return ScrapeResult(isp=isp, address=addr.one_line(), location_id=addr.location_id,
+                            status="call_to_order", final_url=getattr(scraper_cls, "start_url", ""),
+                            message=getattr(scraper_cls, "quote_message",
+                                            "This provider has no online plans for an address."))
     try:
         with browser_context(cfg, isp, False if assist else headless) as ctx:
             return _scrape_one(ctx, cfg, isp, addr, manual, log, assist=assist, on_update=on_update)
